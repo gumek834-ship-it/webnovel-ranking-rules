@@ -1,0 +1,82 @@
+{
+  "rules_version": "2026-12-05.1",
+  "run_times": [
+    "09:00",
+    "21:00"
+  ],
+  "min_delay_seconds": 6,
+  "max_pages_per_platform": 20,
+  "platforms": {
+    "kakaopage": {
+      "name": "카카오페이지",
+      "enabled": true,
+      "start_url": "https://page.kakao.com/menu/10011/",
+      "open_tabs": [
+        "랭킹"
+      ],
+      "periods": [
+        "실시간",
+        "일간"
+      ],
+      "genres": [
+        "전체",
+        "판타지",
+        "현판",
+        "로맨스",
+        "로판",
+        "무협",
+        "BL"
+      ],
+      "item_link": "/content/(\\d+)"
+    },
+    "munpia": {
+      "name": "문피아",
+      "enabled": true,
+      "start_url": "https://www.munpia.com/",
+      "open_tabs": [
+        "베스트"
+      ],
+      "periods": [
+        "투데이 베스트",
+        "플래티넘 베스트",
+        "무료 베스트"
+      ],
+      "genres": [],
+      "item_link": "(?:novel\\.munpia\\.com/|/novel/detail/|[?&]novelId=)(\\d+)"
+    },
+    "naver_series": {
+      "name": "네이버 시리즈",
+      "enabled": false,
+      "start_url": "https://series.naver.com/novel/top100List.series",
+      "open_tabs": [],
+      "periods": [
+        "실시간",
+        "일간"
+      ],
+      "genres": [
+        "전체",
+        "로맨스",
+        "로판",
+        "판타지",
+        "현판",
+        "무협",
+        "BL"
+      ],
+      "item_link": "productNo=(\\d+)"
+    },
+    "novelpia": {
+      "name": "노벨피아",
+      "enabled": false,
+      "start_url": "https://novelpia.com/",
+      "open_tabs": [
+        "TOP100"
+      ],
+      "periods": [
+        "일간",
+        "주간"
+      ],
+      "genres": [],
+      "item_link": "/novel/(\\d+)"
+    }
+  }
+}
