@@ -1,5 +1,5 @@
 {
-  "rules_version": "2026-12-06.2",
+  "rules_version": "2026-12-06.3",
   "run_times": [
     "09:00",
     "21:00"
@@ -30,6 +30,11 @@
       "periods": [],
       "genres": [],
       "item_link": "(?:novel\\.munpia\\.com/|/novel/detail/|[?&]novelId=)(\\d+)",
+      "retention": {
+        "detail_urls": ["https://m.munpia.com/novel/detail/{id}"],
+        "top": 20,
+        "max_pages": 60
+      },
       "charts": [
         {
           "name": "무료 투데이 베스트",

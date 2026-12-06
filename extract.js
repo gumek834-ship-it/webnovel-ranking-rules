@@ -328,6 +328,48 @@
     return added;
   }
 
+  // ── 연독률용: 작품 소개 화면의 회차 목록에서 (회차 번호, 조회수)만 읽기 ──
+  // 회차 제목·본문·댓글 글은 가져가지 않습니다. 숫자 두 개만 돌려줍니다.
+  var EP_NO = [/(?<![\d,.])(?<!총\s?)(?<!전체\s?)(\d{1,4})\s*화(?![가-힣])/, /\bEP\.?\s*(\d{1,4})\b/i, /(?:^|\s)(\d{1,4})\s*회(?![가-힣])/, /^\s*(\d{1,4})\s*[.)]?\s/];
+  var VIEW_KEYS = /^(view|views|view_count|viewcount|hit|hits|read_count|readcount)$/i;
+  function epNoOf(text) {
+    for (var i = 0; i < EP_NO.length; i++) { var m = EP_NO[i].exec(text); if (m) return parseInt(m[1], 10); }
+    return null;
+  }
+  function viewsFromData(el) {
+    var attrs = el.attributes;
+    for (var i = 0; i < attrs.length; i++) {
+      if (attrs[i].name.indexOf("data-") !== 0) continue;
+      var v = attrs[i].value;
+      if (v.charAt(0) !== "{") continue;
+      try {
+        var o = JSON.parse(v);
+        for (var k in o) if (VIEW_KEYS.test(k)) { var n = parseNumber(String(o[k])); if (n !== null) return n; }
+      } catch (e) {}
+    }
+    return null;
+  }
+  function episodes() {
+    var rowsOut = {}, cands = document.querySelectorAll("li, tr, a, div[data-index], div[class*=episode], div[class*=chapter], div[class*=item]");
+    for (var i = 0; i < cands.length; i++) {
+      var el = cands[i], text = visibleText(el);
+      if (!text || text.length > 300) continue;
+      var no = epNoOf(text);
+      if (no === null) continue;
+      var views = viewsFromData(el);
+      if (views === null) views = labeled(text, "views");
+      if (views === null) continue;
+      // 더 안쪽 상자가 같은 회차를 이미 담고 있으면 그것을 씁니다 (바깥 큰 상자 제외).
+      var inner = el.querySelector("li, tr, a, div[data-index]");
+      if (inner && inner !== el && epNoOf(visibleText(inner)) === no && labeled(visibleText(inner), "views") !== null) continue;
+      if (!(no in rowsOut) || views > rowsOut[no]) rowsOut[no] = views;
+    }
+    var out = [];
+    for (var k in rowsOut) out.push({ no: parseInt(k, 10), views: rowsOut[k] });
+    out.sort(function (a, b) { return a.no - b.no; });
+    return out;
+  }
+
   window.__wnr = {
     normalize: normalize,
     parseNumber: parseNumber,
@@ -371,6 +413,15 @@
         stash = []; stashKeys = {}; auto = null;
       }
       return JSON.stringify(out);
+    },
+    episodes: function () {
+      stopAuto();
+      var added = restoreRows();
+      try { return JSON.stringify(episodes()); }
+      finally {
+        added.forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
+        stash = []; stashKeys = {}; auto = null;
+      }
     },
     ready: function () {
       if (!document.body) return false;
