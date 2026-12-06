@@ -31,7 +31,7 @@
 
   function genreInLines(lines) {
     for (var i = 0; i < lines.length; i++) {
-      var s = lines[i].trim().replace(/^[\[\]()·|]+|[\[\]()·|]+$/g, "");
+      var s = lines[i].split(/[,/]/)[0].trim().replace(/^[\[\]()·|]+|[\[\]()·|]+$/g, "");
       if (s.length > 1 && s.length <= 8) {
         var n = s.replace(/ /g, "");
         for (var j = 0; j < PAIRS.length; j++) if (n === PAIRS[j][0]) return s;
@@ -88,30 +88,67 @@
     return out.join(" ").replace(/\s+/g, " ").trim();
   }
 
-  function strings(node) {
+  // 작품 이름 앞에 붙은 UP·NEW 같은 작은 표시(badge)는 noBadge 일 때 뺍니다.
+  function inBadge(t, top) {
+    for (var el = t.parentElement; el && el !== top; el = el.parentElement)
+      if (/badge/i.test(String(el.getAttribute("class") || ""))) return true;
+    return false;
+  }
+
+  function strings(node, noBadge) {
     var out = [], w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
     var t;
     while ((t = w.nextNode())) {
       var p = t.parentNode && t.parentNode.nodeName;
       if (p === "SCRIPT" || p === "STYLE" || p === "NOSCRIPT" || isHiddenText(t)) continue;
+      if (noBadge && inBadge(t, node)) continue;
       var s = t.nodeValue.trim();
       if (s) out.push(s);
     }
     return out;
   }
 
+  // 작품 표시를 찾습니다: 링크 주소(href) 또는 data-* 속성 속 주소(링크 없이 스크립트로 이동하는 사이트용).
   function findCards(linkPattern) {
     var rx = new RegExp(linkPattern);
-    function idOf(a) { var m = rx.exec(a.getAttribute("href") || ""); return m ? m[1] : null; }
+    var BANNER = /"type"\s*:\s*"banner"|배너|"position"\s*:\s*"[^"]*배너/;
+    function idOf(el) {
+      if (el.tagName === "A") {
+        var m = rx.exec(el.getAttribute("href") || "");
+        if (m) return m[1];
+      }
+      var attrs = el.attributes;
+      for (var i = 0; i < attrs.length; i++) {
+        if (attrs[i].name.indexOf("data-") !== 0 || attrs[i].name === "data-wnr-id") continue;
+        var v = attrs[i].value, m2 = rx.exec(v);
+        if (m2) return BANNER.test(v) ? null : m2[1];
+      }
+      return null;
+    }
+    // 옆으로 넘기는 큰 화면(슬라이드)에서 지금 보이지 않는 칸의 작품은 빼기
+    function onActiveSlide(el) {
+      var outer = null;
+      for (var p = el; p && p !== document.body; p = p.parentElement)
+        if (/(^|\s)swiper-slide(\s|$)/.test(String(p.getAttribute("class") || ""))) outer = p;
+      return !outer || /swiper-slide-active/.test(String(outer.getAttribute("class") || ""));
+    }
+    var all = document.body ? document.body.getElementsByTagName("*") : [], marked = [];
+    for (var ai = 0; ai < all.length; ai++) {
+      var wid = idOf(all[ai]);
+      if (wid) { all[ai].setAttribute("data-wnr-id", wid); marked.push(all[ai]); }
+      else if (all[ai].hasAttribute("data-wnr-id")) all[ai].removeAttribute("data-wnr-id");
+    }
     function idsIn(node) {
-      var set = {}, as = node.querySelectorAll("a[href]");
-      for (var i = 0; i < as.length; i++) { var id = idOf(as[i]); if (id) set[id] = 1; }
+      var set = {}, ms = node.querySelectorAll("[data-wnr-id]");
+      for (var i = 0; i < ms.length; i++) set[ms[i].getAttribute("data-wnr-id")] = 1;
+      if (node.hasAttribute && node.hasAttribute("data-wnr-id")) set[node.getAttribute("data-wnr-id")] = 1;
       return set;
     }
-    var cards = [], seen = {}, anchors = document.querySelectorAll("a[href]");
-    for (var i = 0; i < anchors.length; i++) {
-      var a = anchors[i], id = idOf(a);
-      if (!id || seen[id]) continue;
+    var cards = [], seen = {};
+    for (var i = 0; i < marked.length; i++) {
+      var a = marked[i], id = a.getAttribute("data-wnr-id");
+      if (seen[id]) continue;
+      if (!onActiveSlide(a)) continue;
       seen[id] = 1;
       var box = a;
       while (box.parentElement && box.parentElement !== document.body) {
@@ -120,12 +157,15 @@
         if (other) break;
         box = box.parentElement;
       }
+      var linkEl = a.tagName === "A" ? a : (box.querySelector("a[href]") || null);
+      var href = a.tagName === "A" ? a.href : null;
+      if (!href) { var hm = /"href"\s*:\s*"([^"]+)"/.exec(Array.prototype.map.call(a.attributes, function (x) { return x.value; }).join(" ")); href = hm ? hm[1] : null; }
       var alts = [], imgs = box.querySelectorAll("img[alt]");
       for (var j = 0; j < imgs.length; j++) { var al = imgs[j].getAttribute("alt").trim(); if (al) alts.push(al); }
       var classed = {}, els = box.querySelectorAll("[class]");
       for (var e = 0; e < els.length; e++) {
         var cls = String(els[e].getAttribute("class") || "").toLowerCase();
-        var txt = (els[e].textContent || "").replace(/\s+/g, " ").trim();
+        var txt = strings(els[e], true).join(" ");
         if (!txt) continue;
         ["title", "subject", "author", "writer", "genre", "tag", "rank"].forEach(function (key) {
           if (cls.indexOf(key) >= 0 && !(key in classed)) classed[key] = txt;
@@ -147,7 +187,7 @@
         described = d; break;
       }
       cards.push({
-        id: id, url: a.href, lines: strings(box), alts: alts, classed: classed, meta: meta, described: described,
+        id: id, url: href, lines: strings(box), alts: alts, classed: classed, meta: meta, described: described,
         aria: a.getAttribute("aria-label") || a.getAttribute("title") || ""
       });
     }
@@ -209,6 +249,85 @@
     return null;
   }
 
+
+  // ── 긴 목록 모으기 ──
+  // 문피아 휴대폰 화면처럼 '보이는 줄만 그리는' 목록(data-index 줄)은 스크롤하면 위쪽 줄이 사라집니다.
+  // 그래서 조금씩 내리며 지나간 줄을 복사해 두었다가(stash) 읽을 때 다시 넣어 함께 읽습니다.
+  var stash = [], stashKeys = {}, auto = null, listCount = 0;
+  function harvest() {
+    var rows = document.querySelectorAll("[data-index]");
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i], list = row.parentElement;
+      if (!list) continue;
+      if (!list.__wnrList) list.__wnrList = "L" + (++listCount);
+      var key = list.__wnrList + ":" + row.getAttribute("data-index");
+      if (stashKeys[key]) continue;
+      stashKeys[key] = 1;
+      stash.push({ list: list, index: row.getAttribute("data-index"), clone: row.cloneNode(true) });
+    }
+  }
+  function scroller() {
+    var se = document.scrollingElement || document.documentElement;
+    if (se.scrollHeight > window.innerHeight + 50) return null;  // 문서 전체가 스크롤됨
+    var best = null, all = document.querySelectorAll("div, main, section, ul");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.scrollHeight > el.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+          (!best || el.scrollHeight > best.scrollHeight)) best = el;
+    }
+    return best;
+  }
+  function stepDown() {
+    var box = scroller(), h = Math.max(window.innerHeight || 0, 500) * 0.8;
+    if (box) { var b0 = box.scrollTop; box.scrollTop = b0 + h; return box.scrollTop > b0; }
+    var y0 = window.scrollY; window.scrollBy(0, h); return window.scrollY > y0;
+  }
+  // 주소 끝 #wnr-tab=이름 : 목록 위의 작은 탭(예: 문피아 '유료 투데이')을 먼저 누릅니다.
+  function wantedTab() {
+    var m = /wnr-tab=([^&]+)/.exec(location.hash || "");
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+  var tabState = null;  // null: 안 누름, "ok": 누름, "missing": 못 찾음
+  function startAuto() {
+    if (auto) return;
+    var tab = wantedTab(), wait = 0;
+    if (tab && tabState === null) {
+      var c = clickable(tab);
+      tabState = c ? "ok" : "missing";
+      if (c) { c.el.click(); wait = 1200; }
+    }
+    auto = { steps: 0, timer: null, done: false };
+    setTimeout(function () {
+      window.scrollTo(0, 0); var box = scroller(); if (box) box.scrollTop = 0;
+      stash = []; stashKeys = {};
+      auto.timer = setInterval(function () {
+        harvest();
+        auto.steps++;
+        if (!stepDown() || auto.steps > 60) { harvest(); clearInterval(auto.timer); auto.done = true; }
+      }, 120);
+    }, wait);
+  }
+  function stopAuto() {
+    if (auto && auto.timer) clearInterval(auto.timer);
+    if (auto) auto.done = true;
+  }
+  // 지나간 줄을 원래 목록 안(같은 묶음·같은 화면 칸)에 잠시 다시 넣기
+  function restoreRows() {
+    harvest();
+    var added = [];
+    for (var i = 0; i < stash.length; i++) {
+      var s = stash[i];
+      if (!s.list.isConnected) continue;
+      var present = false, kids = s.list.children;
+      for (var k = 0; k < kids.length; k++)
+        if (kids[k].getAttribute && kids[k].getAttribute("data-index") === s.index && !kids[k].__wnrCopy) { present = true; break; }
+      if (present) continue;
+      var c = s.clone.cloneNode(true); c.__wnrCopy = true;
+      s.list.appendChild(c); added.push(c);
+    }
+    return added;
+  }
+
   window.__wnr = {
     normalize: normalize,
     parseNumber: parseNumber,
@@ -222,17 +341,34 @@
       c.el.click();
       return true;
     },
-    scroll: function () { window.scrollBy(0, 4000); return document.body.scrollHeight; },
+    // 앱이 1.5초 간격으로 세 번 부릅니다. 첫 번째에 '조금씩 내리며 모으기'를 시작합니다.
+    scroll: function () { startAuto(); return document.body.scrollHeight; },
     blocked: function () {
       var t = (document.body ? document.body.innerText : "").slice(0, 20000).toLowerCase();
       for (var i = 0; i < BLOCK_WORDS.length; i++) if (t.indexOf(BLOCK_WORDS[i]) >= 0) return true;
       return false;
     },
     extract: function (linkPattern, pageGenre, limit) {
-      var cards = findCards(linkPattern).slice(0, limit || 100), out = [];
-      for (var i = 0; i < cards.length; i++) {
-        var it = toItem(cards[i], i + 1, pageGenre || null);
-        if (it.title) out.push(it);
+      // 눌러야 할 탭을 못 찾았으면 엉뚱한 목록을 읽지 않도록 비워 둡니다.
+      if (wantedTab() && tabState === "missing") { stopAuto(); return "[]"; }
+      stopAuto();
+      var added = restoreRows(), out = [];
+      try {
+        var cards = findCards(linkPattern);
+        if (!added.length) cards = cards.slice(0, limit || 100);
+        for (var i = 0; i < cards.length; i++) {
+          var it = toItem(cards[i], i + 1, pageGenre || null);
+          if (it.title) out.push(it);
+        }
+        if (added.length) {
+          out.forEach(function (it, i) { it._o = i; });
+          out.sort(function (x, y) { return (x.rank - y.rank) || (x._o - y._o); });
+          out.forEach(function (it) { delete it._o; });
+          out = out.slice(0, limit || 100);
+        }
+      } finally {
+        added.forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
+        stash = []; stashKeys = {}; auto = null;
       }
       return JSON.stringify(out);
     },
