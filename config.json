@@ -1,5 +1,5 @@
 {
-  "rules_version": "2026-12-05.1",
+  "rules_version": "2026-12-06.1",
   "run_times": [
     "09:00",
     "21:00"
@@ -10,39 +10,36 @@
     "kakaopage": {
       "name": "카카오페이지",
       "enabled": true,
-      "start_url": "https://page.kakao.com/menu/10011/",
-      "open_tabs": [
-        "랭킹"
-      ],
-      "periods": [
-        "실시간",
-        "일간"
-      ],
-      "genres": [
-        "전체",
-        "판타지",
-        "현판",
-        "로맨스",
-        "로판",
-        "무협",
-        "BL"
-      ],
-      "item_link": "/content/(\\d+)"
+      "start_url": "https://page.kakao.com/menu/10011/screen/94",
+      "open_tabs": [],
+      "periods": [],
+      "genres": [],
+      "item_link": "/content/(\\d+)",
+      "charts": [
+        {
+          "name": "실시간 랭킹",
+          "url": "https://page.kakao.com/menu/10011/screen/94"
+        }
+      ]
     },
     "munpia": {
       "name": "문피아",
       "enabled": true,
-      "start_url": "https://www.munpia.com/",
-      "open_tabs": [
-        "베스트"
-      ],
-      "periods": [
-        "투데이 베스트",
-        "플래티넘 베스트",
-        "무료 베스트"
-      ],
+      "start_url": "https://m.munpia.com/?slide=best",
+      "open_tabs": [],
+      "periods": [],
       "genres": [],
-      "item_link": "(?:novel\\.munpia\\.com/|/novel/detail/|[?&]novelId=)(\\d+)"
+      "item_link": "(?:novel\\.munpia\\.com/|/novel/detail/|[?&]novelId=)(\\d+)",
+      "charts": [
+        {
+          "name": "베스트",
+          "url": "https://m.munpia.com/?slide=best"
+        },
+        {
+          "name": "랭킹",
+          "url": "https://m.munpia.com/?slide=ranking"
+        }
+      ]
     },
     "naver_series": {
       "name": "네이버 시리즈",

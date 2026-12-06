@@ -69,12 +69,31 @@
     return null;
   }
 
+  // 화면에는 안 보이고 읽어 주기 프로그램용으로만 있는 글자 상자
+  var HIDDEN_CLASS = /(^|\s)(blind|sr-only|screen_out|screen-out|a11y|a11y-hidden|visually-hidden|hidden_text|offscreen|ir)(\s|$)/i;
+  function isHiddenText(node) {
+    for (var el = node.parentElement; el; el = el.parentElement) {
+      if (HIDDEN_CLASS.test(String(el.getAttribute("class") || ""))) return true;
+    }
+    return false;
+  }
+
+  function visibleText(node) {
+    var out = [], w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null), t;
+    while ((t = w.nextNode())) {
+      var p = t.parentNode && t.parentNode.nodeName;
+      if (p === "SCRIPT" || p === "STYLE" || p === "NOSCRIPT" || isHiddenText(t)) continue;
+      out.push(t.nodeValue);
+    }
+    return out.join(" ").replace(/\s+/g, " ").trim();
+  }
+
   function strings(node) {
     var out = [], w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
     var t;
     while ((t = w.nextNode())) {
       var p = t.parentNode && t.parentNode.nodeName;
-      if (p === "SCRIPT" || p === "STYLE" || p === "NOSCRIPT") continue;
+      if (p === "SCRIPT" || p === "STYLE" || p === "NOSCRIPT" || isHiddenText(t)) continue;
       var s = t.nodeValue.trim();
       if (s) out.push(s);
     }
@@ -112,8 +131,23 @@
           if (cls.indexOf(key) >= 0 && !(key in classed)) classed[key] = txt;
         });
       }
+      var meta = null, metaEls = [box].concat(Array.prototype.slice.call(box.querySelectorAll("[data-t-obj]")));
+      for (var mi = 0; mi < metaEls.length && !meta; mi++) {
+        var raw = metaEls[mi].getAttribute && metaEls[mi].getAttribute("data-t-obj");
+        if (!raw) continue;
+        try { var o = JSON.parse(raw); if (o && o.eventMeta && o.eventMeta.name) meta = o.eventMeta; } catch (err) {}
+      }
+      var described = null, labeled = box.querySelectorAll("[aria-label]");
+      for (var li = 0; li < labeled.length; li++) {
+        var m2 = /^(.+?),\s*작가\s+(.+)$/.exec((labeled[li].getAttribute("aria-label") || "").trim());
+        if (!m2) continue;
+        var d = { title: m2[1].trim(), author: m2[2].trim() };
+        // 작품 이름을 알면 그 이름과 같은 설명만 씁니다 (카드 옆 다른 배너 설명 방지)
+        if (meta && meta.name && d.title !== meta.name) continue;
+        described = d; break;
+      }
       cards.push({
-        id: id, url: a.href, lines: strings(box), alts: alts, classed: classed,
+        id: id, url: a.href, lines: strings(box), alts: alts, classed: classed, meta: meta, described: described,
         aria: a.getAttribute("aria-label") || a.getAttribute("title") || ""
       });
     }
@@ -128,16 +162,17 @@
 
   function toItem(card, rank, pageGenre) {
     var lines = card.lines, c = card.classed, joined = lines.join(" ");
-    var title = c.title || c.subject || card.aria || null;
+    var meta = card.meta || {}, described = card.described || {};
+    var title = meta.name || described.title || c.title || c.subject || card.aria || null;
     if (!title) for (var i = 0; i < card.alts.length; i++)
-      if (card.alts[i].length > 1 && card.alts[i].indexOf("썸네일") < 0) { title = card.alts[i]; break; }
+      if (card.alts[i].length > 1 && !/(썸네일|뱃지|배지|badge|icon|아이콘|로고)/i.test(card.alts[i])) { title = card.alts[i]; break; }
     if (!title) for (var j = 0; j < lines.length; j++) if (!isNoise(lines[j])) { title = lines[j]; break; }
 
     var shown = c.rank || (lines.length && /^\d{1,3}$/.test(lines[0]) ? lines[0] : null);
     var r = shown ? parseInt(String(shown).replace(/\D/g, ""), 10) : rank;
     if (isNaN(r)) r = rank;
 
-    var rawGenre = c.genre || genreInLines(lines) || pageGenre || null;
+    var rawGenre = meta.subcategory || c.genre || genreInLines(lines) || pageGenre || null;
     var tags = [], tm, trx = /#\s?([^\s#,]{1,15})/g, ttext = (c.tag || "") + " " + joined;
     while ((tm = trx.exec(ttext))) if (tags.indexOf(tm[1]) < 0) tags.push(tm[1]);
 
@@ -147,7 +182,7 @@
       big.forEach(function (b) { var v = parseNumber(b); if (v && (views === null || v > views)) views = v; });
     }
     return {
-      rank: r, title: title ? title.trim() : null, author: c.author || c.writer || null,
+      rank: r, title: title ? title.trim() : null, author: described.author || c.author || c.writer || null,
       genre: rawGenre && rawGenre !== "전체" ? normalize(rawGenre) : null, genre_original: rawGenre,
       tags: tags, views: views, favorites: labeled(joined, "favorites"),
       recommends: labeled(joined, "recommends"), url: card.url, work_id: card.id
@@ -161,7 +196,7 @@
       var cands = document.querySelectorAll(groups[g]), best = null;
       for (var i = 0; i < cands.length; i++) {
         var el = cands[i];
-        if ((el.textContent || "").replace(/\s+/g, " ").trim() !== text) continue;
+        if (visibleText(el) !== text && (el.getAttribute("aria-label") || "").trim() !== text) continue;
         if (el.getClientRects().length === 0) continue;
         best = el;  // 문서 순서상 뒤에 나오는 것이 더 안쪽 상자
         if (g === 0) break;
@@ -200,6 +235,12 @@
         if (it.title) out.push(it);
       }
       return JSON.stringify(out);
+    },
+    ready: function () {
+      if (!document.body) return false;
+      var links = document.querySelectorAll("a[href]").length;
+      var text = (document.body.innerText || "").replace(/\s+/g, "").length;
+      return document.readyState !== "loading" && (links >= 10 || text >= 400);
     },
     html: function () { return "<!DOCTYPE html>" + document.documentElement.outerHTML; }
   };
