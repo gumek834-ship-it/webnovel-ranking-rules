@@ -299,9 +299,11 @@
     return false;
   }
   // 지금 보이는 화면 칸의 목록 맨 위 줄 3개 글자 (탭을 누른 뒤 목록이 바뀌었는지 비교용)
+  // 맨 위 줄(data-index 0~2)이 그려져 있지 않으면 "" 를 돌려줍니다 (비교에 쓰지 않음).
   function rowSignature() {
     var rows = Array.prototype.filter.call(document.querySelectorAll("[data-index]"), onActiveSlide);
     rows.sort(function (a, b) { return parseInt(a.getAttribute("data-index"), 10) - parseInt(b.getAttribute("data-index"), 10); });
+    if (!rows.length || parseInt(rows[0].getAttribute("data-index"), 10) > 2) return "";
     return rows.slice(0, 3).map(function (r) { return visibleText(r); }).join(" / ");
   }
   function toTop() { window.scrollTo(0, 0); var box = scroller(); if (box) box.scrollTop = 0; }
@@ -315,29 +317,29 @@
     el.dispatchEvent(new MouseEvent("mouseup", opt));
     el.dispatchEvent(new MouseEvent("click", opt));
   }
-  // 탭을 누르고 최대 10초 동안 '탭이 켜졌는지'와 '목록 맨 위가 바뀌었는지'를 확인합니다.
+  // 탭을 누르고 최대 12초 동안 확인합니다.
+  // 1) 맨 위 줄이 그려지고 두 번 연달아 같을 때 그 글자를 '누르기 전'으로 기억
+  // 2) 누른 뒤 탭이 켜지고, 맨 위 줄이 비어 있지 않고 '누르기 전'과 다르며, 두 번 연달아 같으면 "ok"
+  // 처음부터 원하는 탭이 켜져 있으면(누를 필요 없음) 맨 위 줄이 자리 잡는 것만 확인하고 "ok"
   function startTab(tab) {
     tabState = "pending";
     toTop();
-    var t0 = Date.now(), before = null, pressed = 0, lastPress = 0;
+    var t0 = Date.now(), before = null, prev = null, pressed = 0, lastPress = 0, wasActive = null;
+    function finish(state) { tabState = state; clearInterval(tabTimer); tabTimer = null; }
     tabTimer = setInterval(function () {
-      var now = Date.now(), c = clickable(tab);
-      if (!c) {  // 화면이 늦게 그려질 수 있어 5초까지 기다립니다
-        if (now - t0 > 5000) { tabState = "missing"; clearInterval(tabTimer); }
-        return;
-      }
-      if (before === null) { before = rowSignature(); }
-      if (isActiveTab(c.el) && pressed > 0 && rowSignature() !== before) { tabState = "ok"; clearInterval(tabTimer); return; }
-      if (!isActiveTab(c.el) && (pressed === 0 || now - lastPress > 2000) && pressed < 3) {
+      var now = Date.now(), c = clickable(tab), sig = rowSignature();
+      var stable = sig !== "" && sig === prev; prev = sig;
+      if (!c) { if (now - t0 > 5000) finish("missing"); return; }  // 화면이 늦게 그려질 수 있어 5초까지 기다림
+      if (c.href) { finish("missing"); return; }  // 다른 주소로 가는 링크는 앱의 주소 검사 없이 누르지 않습니다
+      var active = isActiveTab(c.el);
+      if (wasActive === null) wasActive = active;
+      if (now - t0 > 12000) { finish(active ? "unchanged" : "notactive"); return; }
+      if (wasActive) { if (stable) finish("ok"); return; }
+      if (before === null) { if (stable) before = sig; else toTop(); return; }
+      if (active && stable && sig !== before) { finish("ok"); return; }
+      if (!active && pressed < 3 && (pressed === 0 || now - lastPress > 2000)) {
         if (pressed === 0) c.el.click(); else pressLikeFinger(c.el);
         pressed++; lastPress = now;
-        return;
-      }
-      // 이미 켜져 있던 탭이면 한 번은 누른 것으로 칩니다 (목록 비교만 남음)
-      if (isActiveTab(c.el) && pressed === 0) { pressed = 1; lastPress = now; }
-      if (now - t0 > 10000) {
-        tabState = isActiveTab(c.el) ? "unchanged" : "notactive";
-        clearInterval(tabTimer);
       }
     }, 300);
   }
