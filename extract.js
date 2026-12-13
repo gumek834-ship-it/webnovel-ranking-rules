@@ -108,6 +108,14 @@
     return out;
   }
 
+  // 옆으로 넘기는 큰 화면(슬라이드)에서 지금 보이지 않는 칸은 빼기
+  function onActiveSlide(el) {
+    var outer = null;
+    for (var p = el; p && p !== document.body; p = p.parentElement)
+      if (/(^|\s)swiper-slide(\s|$)/.test(String(p.getAttribute("class") || ""))) outer = p;
+    return !outer || /swiper-slide-active/.test(String(outer.getAttribute("class") || ""));
+  }
+
   // 작품 표시를 찾습니다: 링크 주소(href) 또는 data-* 속성 속 주소(링크 없이 스크립트로 이동하는 사이트용).
   function findCards(linkPattern) {
     var rx = new RegExp(linkPattern);
@@ -124,13 +132,6 @@
         if (m2) return BANNER.test(v) ? null : m2[1];
       }
       return null;
-    }
-    // 옆으로 넘기는 큰 화면(슬라이드)에서 지금 보이지 않는 칸의 작품은 빼기
-    function onActiveSlide(el) {
-      var outer = null;
-      for (var p = el; p && p !== document.body; p = p.parentElement)
-        if (/(^|\s)swiper-slide(\s|$)/.test(String(p.getAttribute("class") || ""))) outer = p;
-      return !outer || /swiper-slide-active/.test(String(outer.getAttribute("class") || ""));
     }
     var all = document.body ? document.body.getElementsByTagName("*") : [], marked = [];
     for (var ai = 0; ai < all.length; ai++) {
@@ -287,26 +288,83 @@
     var m = /wnr-tab=([^&]+)/.exec(location.hash || "");
     return m ? decodeURIComponent(m[1]) : null;
   }
-  var tabState = null;  // null: 안 누름, "ok": 누름, "missing": 못 찾음
+  // 탭 상태: null 안 누름, "pending" 확인 중, "ok" 탭이 켜지고 목록이 바뀜,
+  // "missing" 탭 글자를 못 찾음, "notactive" 눌러도 탭이 안 켜짐, "unchanged" 탭은 켜졌는데 목록이 그대로
+  var tabState = null, tabTimer = null;
+  function isActiveTab(el) {
+    for (var e = el, d = 0; e && d < 2; e = e.parentElement, d++) {
+      if (/(^|\s)(active|on|selected|is-active)(\s|$)/i.test(String(e.getAttribute("class") || ""))) return true;
+      if (e.getAttribute("aria-selected") === "true") return true;
+    }
+    return false;
+  }
+  // 지금 보이는 화면 칸의 목록 맨 위 줄 3개 글자 (탭을 누른 뒤 목록이 바뀌었는지 비교용)
+  function rowSignature() {
+    var rows = Array.prototype.filter.call(document.querySelectorAll("[data-index]"), onActiveSlide);
+    rows.sort(function (a, b) { return parseInt(a.getAttribute("data-index"), 10) - parseInt(b.getAttribute("data-index"), 10); });
+    return rows.slice(0, 3).map(function (r) { return visibleText(r); }).join(" / ");
+  }
+  function toTop() { window.scrollTo(0, 0); var box = scroller(); if (box) box.scrollTop = 0; }
+  // 손가락으로 누른 것처럼 누르기 신호를 차례로 보냅니다 (그냥 click 이 안 먹는 화면 대비).
+  function pressLikeFinger(el) {
+    var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    var opt = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window };
+    try { el.dispatchEvent(new PointerEvent("pointerdown", opt)); } catch (e) {}
+    el.dispatchEvent(new MouseEvent("mousedown", opt));
+    try { el.dispatchEvent(new PointerEvent("pointerup", opt)); } catch (e) {}
+    el.dispatchEvent(new MouseEvent("mouseup", opt));
+    el.dispatchEvent(new MouseEvent("click", opt));
+  }
+  // 탭을 누르고 최대 10초 동안 '탭이 켜졌는지'와 '목록 맨 위가 바뀌었는지'를 확인합니다.
+  function startTab(tab) {
+    tabState = "pending";
+    toTop();
+    var t0 = Date.now(), before = null, pressed = 0, lastPress = 0;
+    tabTimer = setInterval(function () {
+      var now = Date.now(), c = clickable(tab);
+      if (!c) {  // 화면이 늦게 그려질 수 있어 5초까지 기다립니다
+        if (now - t0 > 5000) { tabState = "missing"; clearInterval(tabTimer); }
+        return;
+      }
+      if (before === null) { before = rowSignature(); }
+      if (isActiveTab(c.el) && pressed > 0 && rowSignature() !== before) { tabState = "ok"; clearInterval(tabTimer); return; }
+      if (!isActiveTab(c.el) && (pressed === 0 || now - lastPress > 2000) && pressed < 3) {
+        if (pressed === 0) c.el.click(); else pressLikeFinger(c.el);
+        pressed++; lastPress = now;
+        return;
+      }
+      // 이미 켜져 있던 탭이면 한 번은 누른 것으로 칩니다 (목록 비교만 남음)
+      if (isActiveTab(c.el) && pressed === 0) { pressed = 1; lastPress = now; }
+      if (now - t0 > 10000) {
+        tabState = isActiveTab(c.el) ? "unchanged" : "notactive";
+        clearInterval(tabTimer);
+      }
+    }, 300);
+  }
   function startAuto() {
     if (auto) return;
-    var tab = wantedTab(), wait = 0;
-    if (tab && tabState === null) {
-      var c = clickable(tab);
-      tabState = c ? "ok" : "missing";
-      if (c) { c.el.click(); wait = 1200; }
-    }
+    var tab = wantedTab();
+    if (tab && tabState === null) startTab(tab);
     auto = { steps: 0, timer: null, done: false };
-    setTimeout(function () {
-      window.scrollTo(0, 0); var box = scroller(); if (box) box.scrollTop = 0;
-      stash = []; stashKeys = {};
-      auto.timer = setInterval(function () {
-        harvest();
-        auto.steps++;
-        if (!stepDown() || auto.steps > 60) { harvest(); clearInterval(auto.timer); auto.done = true; }
-      }, 120);
-    }, wait);
+    // 탭 확인이 끝난 뒤에만 맨 위로 올려 모으기 시작합니다 (무료 목록이 섞이지 않게).
+    var waiter = setInterval(function () {
+      if (tabState === "pending") return;
+      clearInterval(waiter);
+      if (!auto) return;
+      if (tab && tabState !== "ok") { auto.done = true; return; }
+      setTimeout(function () {
+        if (!auto) return;
+        toTop();
+        stash = []; stashKeys = {};
+        auto.timer = setInterval(function () {
+          harvest();
+          auto.steps++;
+          if (!stepDown() || auto.steps > 60) { harvest(); clearInterval(auto.timer); auto.done = true; }
+        }, 120);
+      }, 300);
+    }, 150);
   }
+  function resetTab() { if (tabTimer) clearInterval(tabTimer); tabTimer = null; tabState = null; }
   function stopAuto() {
     if (auto && auto.timer) clearInterval(auto.timer);
     if (auto) auto.done = true;
@@ -391,8 +449,15 @@
       return false;
     },
     extract: function (linkPattern, pageGenre, limit) {
-      // 눌러야 할 탭을 못 찾았으면 엉뚱한 목록을 읽지 않도록 비워 둡니다.
-      if (wantedTab() && tabState === "missing") { stopAuto(); return "[]"; }
+      // 눌러야 할 탭이 켜지고 목록이 바뀐 것을 확인하지 못했으면, 엉뚱한(무료) 목록을 읽지 않도록 비워 둡니다.
+      var tab = wantedTab();
+      if (tab) {
+        var c = clickable(tab);
+        if (tabState !== "ok" || !c || !isActiveTab(c.el)) {
+          stopAuto(); stash = []; stashKeys = {}; auto = null; resetTab();
+          return "[]";
+        }
+      }
       stopAuto();
       var added = restoreRows(), out = [];
       try {
@@ -410,7 +475,7 @@
         }
       } finally {
         added.forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
-        stash = []; stashKeys = {}; auto = null;
+        stash = []; stashKeys = {}; auto = null; resetTab();
       }
       return JSON.stringify(out);
     },
@@ -427,8 +492,14 @@
       if (!document.body) return false;
       var links = document.querySelectorAll("a[href]").length;
       var text = (document.body.innerText || "").replace(/\s+/g, "").length;
-      return document.readyState !== "loading" && (links >= 10 || text >= 400);
+      if (!(document.readyState !== "loading" && (links >= 10 || text >= 400))) return false;
+      // 주소에 #wnr-tab 이 있으면 탭을 누르고 확인이 끝날 때까지 기다리게 합니다 (앱은 최대 15초 기다림).
+      var tab = wantedTab();
+      if (tab && tabState === null) startTab(tab);
+      return tabState !== "pending";
     },
+    // 탭 확인 결과 (진단용): null / ok / missing / notactive / unchanged
+    tabState: function () { return tabState; },
     html: function () { return "<!DOCTYPE html>" + document.documentElement.outerHTML; }
   };
 })();
