@@ -1,5 +1,5 @@
 {
-  "rules_version": "2026-12-13.2",
+  "rules_version": "2026-12-27.1",
   "run_times": [
     "09:00",
     "21:00"
@@ -38,11 +38,13 @@
       "charts": [
         {
           "name": "무료 투데이 베스트",
-          "url": "https://m.munpia.com/?slide=best"
+          "url": "https://m.munpia.com/?slide=best",
+          "tab": "무료 투데이"
         },
         {
           "name": "유료 투데이 베스트",
-          "url": "https://m.munpia.com/?slide=best#wnr-tab=%EC%9C%A0%EB%A3%8C%20%ED%88%AC%EB%8D%B0%EC%9D%B4"
+          "url": "https://m.munpia.com/?slide=best#wnr-tab=%EC%9C%A0%EB%A3%8C%20%ED%88%AC%EB%8D%B0%EC%9D%B4",
+          "tab": "유료 투데이"
         },
         {
           "name": "월별 랭킹",

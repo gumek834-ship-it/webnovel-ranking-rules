@@ -284,7 +284,10 @@
     var y0 = window.scrollY; window.scrollBy(0, h); return window.scrollY > y0;
   }
   // 주소 끝 #wnr-tab=이름 : 목록 위의 작은 탭(예: 문피아 '유료 투데이')을 먼저 누릅니다.
+  // 앱이 setTab 으로 직접 알려 준 탭 이름이 먼저입니다 (주소 끝 # 이 사이트에서 지워져도 되도록).
+  var askedTab = null;
   function wantedTab() {
+    if (askedTab) return askedTab;
     var m = /wnr-tab=([^&]+)/.exec(location.hash || "");
     return m ? decodeURIComponent(m[1]) : null;
   }
@@ -366,7 +369,7 @@
       }, 300);
     }, 150);
   }
-  function resetTab() { if (tabTimer) clearInterval(tabTimer); tabTimer = null; tabState = null; }
+  function resetTab() { if (tabTimer) clearInterval(tabTimer); tabTimer = null; tabState = null; askedTab = null; }
   function stopAuto() {
     if (auto && auto.timer) clearInterval(auto.timer);
     if (auto) auto.done = true;
@@ -502,6 +505,12 @@
     },
     // 탭 확인 결과 (진단용): null / ok / missing / notactive / unchanged
     tabState: function () { return tabState; },
+    // 새 앱: 목록을 읽기 전에 눌러야 할 탭 이름을 알려 주고 확인을 시작합니다. 돌려주는 값: 지금 상태
+    setTab: function (name) {
+      if (askedTab !== name) { resetTab(); askedTab = name; }
+      if (tabState === null) startTab(name);
+      return tabState;
+    },
     html: function () { return "<!DOCTYPE html>" + document.documentElement.outerHTML; }
   };
 })();
